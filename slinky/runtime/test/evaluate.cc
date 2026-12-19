@@ -194,6 +194,51 @@ TEST(evaluate, allocate) {
       ctx);
 }
 
+TEST(evaluate, allocate_scratchpad) {
+  // `cfg` must outlive `ctx`, since the context's memory pool frees through `cfg`.
+  eval_config cfg;
+  eval_context ctx = make_context();
+  int heap_allocs = 0;
+  int scratchpad_allocs = 0;
+  int scratchpad_frees = 0;
+  cfg.allocate = [&](std::size_t size, std::size_t alignment) {
+    ++heap_allocs;
+    return allocate_bytes(size, alignment);
+  };
+  cfg.free = [](void* ptr, std::size_t) { deallocate_bytes(ptr); };
+  cfg.allocate_scratchpad = [&](std::size_t size, std::size_t alignment) {
+    ++scratchpad_allocs;
+    return allocate_bytes(size, alignment);
+  };
+  cfg.free_scratchpad = [&](void* ptr, std::size_t) {
+    ++scratchpad_frees;
+    deallocate_bytes(ptr);
+  };
+  ctx.config = &cfg;
+
+  expr elem_size = 1;
+  evaluate(allocate::make(x, memory_type::scratchpad, elem_size, {{{0, 3}, 1}}, make_check(x, {4}, not_null)), ctx);
+  ASSERT_EQ(scratchpad_allocs, 1);
+  ASSERT_EQ(scratchpad_frees, 1);
+  ASSERT_EQ(heap_allocs, 0);
+
+  // Without scratchpad hooks, scratchpad allocations fall back to `allocate` and `free`.
+  cfg.allocate_scratchpad = nullptr;
+  cfg.free_scratchpad = nullptr;
+  evaluate(allocate::make(x, memory_type::scratchpad, elem_size, {{{0, 3}, 1}}, make_check(x, {4}, not_null)), ctx);
+  ASSERT_EQ(scratchpad_allocs, 1);
+  ASSERT_EQ(heap_allocs, 1);
+
+  // Heap allocations keep using the pool and not the scratchpad hooks.
+  cfg.allocate_scratchpad = [&](std::size_t size, std::size_t alignment) {
+    ++scratchpad_allocs;
+    return allocate_bytes(size, alignment);
+  };
+  evaluate(allocate::make(x, memory_type::heap, elem_size, {{{0, 3}, 1}}, make_check(x, {4}, not_null)), ctx);
+  ASSERT_EQ(scratchpad_allocs, 1);
+  ASSERT_EQ(heap_allocs, 2);
+}
+
 TEST(evaluate, make_buffer) {
   eval_context ctx = make_context();
   expr base = 0;

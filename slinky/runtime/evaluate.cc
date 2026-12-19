@@ -58,6 +58,8 @@ struct allocated_buffer : public raw_buffer {
   void* allocation;
   // The size of `allocation` in bytes.
   std::size_t size;
+  // Whether `allocation` came from `eval_config::allocate_scratchpad` and bypassed the memory pool.
+  bool scratchpad = false;
 };
 
 // Provide memory for `buffer`, of `size` bytes aligned to `config->base_alignment`: a reused block from the
@@ -80,11 +82,29 @@ void allocate_buffer(allocated_buffer& buffer, std::size_t size, eval_context& c
   buffer.size = block.size;
 }
 
-// Release the memory of `buffer`, allocated by `allocate_buffer`.
+// Provide memory for `buffer` with `memory_type::scratchpad` storage, directly from the scratchpad allocator. The
+// memory pool is not used, so the block is only ever returned to `free_scratchpad`.
+void allocate_scratchpad_buffer(allocated_buffer& buffer, std::size_t size, eval_context& ctx) {
+  const eval_config& config = *ctx.config;
+  void* allocation = config.allocate_scratchpad ? config.allocate_scratchpad(size, config.base_alignment)
+                                                : config.allocate(size, config.base_alignment);
+  buffer.allocation = allocation;
+  buffer.base = allocation;
+  buffer.size = size;
+  buffer.scratchpad = true;
+}
+
+// Release the memory of `buffer`, allocated by `allocate_buffer` or `allocate_scratchpad_buffer`.
 void free_buffer(allocated_buffer& buffer, eval_context& ctx) {
   if (!buffer.allocation) return;
   const eval_config& config = *ctx.config;
-  if (config.use_memory_pool) {
+  if (buffer.scratchpad) {
+    if (config.free_scratchpad) {
+      config.free_scratchpad(buffer.allocation, buffer.size);
+    } else {
+      config.free(buffer.allocation, buffer.size);
+    }
+  } else if (config.use_memory_pool) {
     ctx.pool.free(buffer.allocation, buffer.size);
   } else {
     config.free(buffer.allocation, buffer.size);
@@ -732,7 +752,11 @@ SLINKY_INLINE index_t eval(const allocate* op, eval_context& ctx) {
     buffer.allocation = nullptr;
     return eval_with_value<block>(op->body, op->sym, reinterpret_cast<index_t>(&buffer), ctx);
   }
-  allocate_buffer(buffer, *size, ctx);
+  if (op->storage == memory_type::scratchpad) {
+    allocate_scratchpad_buffer(buffer, *size, ctx);
+  } else {
+    allocate_buffer(buffer, *size, ctx);
+  }
 
   index_t result;
   if (!buffer.base && buffer.elem_count() > 0) {

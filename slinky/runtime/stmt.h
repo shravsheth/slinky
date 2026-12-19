@@ -36,6 +36,9 @@ enum class memory_type {
   automatic,
   stack,
   heap,
+  // Allocated with `eval_config::allocate_scratchpad` (or `allocate` if unset). Scratchpad memory is never served
+  // from the context's memory pool, so it is not reused for other buffers.
+  scratchpad,
 };
 
 class stmt_visitor;

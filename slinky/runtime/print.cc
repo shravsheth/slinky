@@ -22,6 +22,7 @@ const char* to_string(memory_type type) {
   case memory_type::automatic: return "automatic";
   case memory_type::stack: return "stack";
   case memory_type::heap: return "heap";
+  case memory_type::scratchpad: return "scratchpad";
   default: return "<invalid memory_type>";
   }
 }

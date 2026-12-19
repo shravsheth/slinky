@@ -44,6 +44,11 @@ struct eval_config {
   std::function<void*(std::size_t, std::size_t)> allocate = slinky::allocate_bytes;
   std::function<void(void*, std::size_t)> free = slinky::deallocate_bytes;
 
+  // These two functions allocate and free buffers with `memory_type::scratchpad` storage, with the same contract as
+  // `allocate` and `free`. Scratchpad allocations never use the memory pool. If unset, `allocate` and `free` are used.
+  std::function<void*(std::size_t, std::size_t)> allocate_scratchpad;
+  std::function<void(void*, std::size_t)> free_scratchpad;
+
   // Functions called when there is a failure in the pipeline.
   // If these functions are not defined, the default handler will write a
   // message to cerr and abort.
